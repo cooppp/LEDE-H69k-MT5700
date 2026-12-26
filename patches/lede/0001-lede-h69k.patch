@@ -1,0 +1,303 @@
+diff --git a/feeds.conf.default b/feeds.conf.default
+index 52982e10..8aff64a4 100644
+--- a/feeds.conf.default
++++ b/feeds.conf.default
+@@ -11,3 +11,6 @@ src-git video https://github.com/coolsnowwolf/video
+ #src-git targets https://github.com/openwrt/targets.git
+ #src-git oldpackages http://git.openwrt.org/packages.git
+ #src-link custom /usr/src/openwrt/custom-feed
++src-git nas_packages https://github.com/linkease/nas-packages.git;master
++src-git nas_luci https://github.com/linkease/nas-packages-luci.git;main
++src-git istore https://github.com/linkease/istore.git
+diff --git a/include/version.mk b/include/version.mk
+index 236bd699..22d5c354 100644
+--- a/include/version.mk
++++ b/include/version.mk
+@@ -31,9 +31,11 @@ VERSION_CODE:=$(if $(VERSION_CODE),$(VERSION_CODE),$(REVISION))
+ VERSION_REPO:=$(patsubst %/,%,$(call qstrip,$(CONFIG_VERSION_REPO)))
+ # Older configurations omit VERSION_REPO when version overrides are disabled.
+ ifeq ($(origin CONFIG_VERSION_REPO),undefined)
+-  VERSION_REPO:=http://mirrors.pku.edu.cn/immortalwrt/releases/$(if $(CONFIG_USE_APK),25.12.2,24.10.7)
++  VERSION_REPO:=http://mirrors.pku.edu.cn/openwrt/releases/25.12.7
+ endif
+ 
++VERSION_BUILD_DATE:=$(shell TZ=Asia/Shanghai date +%Y-%m-%d)
++
+ VERSION_DIST:=$(call qstrip,$(CONFIG_VERSION_DIST))
+ VERSION_DIST:=$(if $(VERSION_DIST),$(VERSION_DIST),OpenWrt)
+ VERSION_DIST_SANITIZED:=$(call sanitize,$(VERSION_DIST))
+@@ -107,5 +109,7 @@ VERSION_SED_SCRIPT:=$(SED) 's,%U,$(call sed_escape,$(VERSION_REPO)),g' \
+ 	-e 's,%u,$(call sed_escape,$(VERSION_HOME_URL)),g' \
+ 	-e 's,%s,$(call sed_escape,$(VERSION_SUPPORT_URL)),g' \
+ 	-e 's,%P,$(call sed_escape,$(VERSION_PRODUCT)),g' \
+-	-e 's,%h,$(call sed_escape,$(VERSION_HWREV)),g'
++	-e 's,%h,$(call sed_escape,$(VERSION_HWREV)),g' \
++	-e 's,%f,$(call sed_escape,$(VERSION_REPO))/,' \
++	-e 's,%B,$(call sed_escape,$(VERSION_BUILD_DATE)),g'
+ 
+diff --git a/package/base-files/files/bin/config_generate b/package/base-files/files/bin/config_generate
+index d0ce472a..d367e82a 100755
+--- a/package/base-files/files/bin/config_generate
++++ b/package/base-files/files/bin/config_generate
+@@ -311,7 +311,7 @@ generate_static_system() {
+ 	uci -q batch <<-EOF
+ 		delete system.@system[0]
+ 		add system system
+-		set system.@system[-1].hostname='LEDE'
++		set system.@system[-1].hostname='hinlink'
+ 		set system.@system[-1].timezone='GMT0'
+ 		set system.@system[-1].zonename='UTC'
+ 		set system.@system[-1].ttylogin='0'
+diff --git a/package/base-files/files/etc/init.d/system b/package/base-files/files/etc/init.d/system
+index 9e3bfc5a..a4306452 100755
+--- a/package/base-files/files/etc/init.d/system
++++ b/package/base-files/files/etc/init.d/system
+@@ -6,7 +6,7 @@ USE_PROCD=1
+ 
+ validate_system_section() {
+ 	uci_load_validate system system "$1" "$2" \
+-		'hostname:string:LEDE' \
++		'hostname:string:hinlink' \
+ 		'conloglevel:uinteger' \
+ 		'buffersize:uinteger' \
+ 		'timezone:string:GMT0' \
+diff --git a/package/base-files/image-config.in b/package/base-files/image-config.in
+index 3c458974..067c45dd 100644
+--- a/package/base-files/image-config.in
++++ b/package/base-files/image-config.in
+@@ -153,11 +153,11 @@ menuconfig INITOPT
+ config VERSION_REPO
+ 	string
+ 	prompt "Release repository" if IMAGEOPT
+-	default "http://mirrors.pku.edu.cn/immortalwrt/releases/25.12.2" if USE_APK
++	default "http://mirrors.pku.edu.cn/openwrt/releases/25.12.7" if USE_APK
+ 	default "http://mirrors.pku.edu.cn/immortalwrt/releases/24.10.7"
+ 	help
+ 		This is the repository address embedded in the image.
+-		APK defaults to ImmortalWrt 25.12.2 userspace packages.
++		APK defaults to OpenWrt 25.12.7 userspace packages.
+ 		OPKG defaults to ImmortalWrt 24.10.7 userspace packages.
+ 		The URL may contain the following placeholders:
+ 		 %R .. Repository revision ID
+diff --git a/package/base-files/luci/bin/config_generate b/package/base-files/luci/bin/config_generate
+index 7e0dc62b..f9cef35e 100755
+--- a/package/base-files/luci/bin/config_generate
++++ b/package/base-files/luci/bin/config_generate
+@@ -296,7 +296,7 @@ generate_static_system() {
+ 	uci -q batch <<-EOF
+ 		delete system.@system[0]
+ 		add system system
+-		set system.@system[-1].hostname='LEDE'
++		set system.@system[-1].hostname='hinlink'
+ 		set system.@system[-1].timezone='UTC'
+ 		set system.@system[-1].ttylogin='0'
+ 		set system.@system[-1].log_size='128'
+diff --git a/package/boot/uboot-rockchip/Makefile b/package/boot/uboot-rockchip/Makefile
+index 43ed3727..be0aad09 100644
+--- a/package/boot/uboot-rockchip/Makefile
++++ b/package/boot/uboot-rockchip/Makefile
+@@ -365,7 +365,8 @@ define U-Boot/hinlink-h68k-rk3568
+   $(U-Boot/rk3568/Default)
+   NAME:=HINLINK H68K
+   BUILD_DEVICES:= \
+-    hinlink_opc-h68k
++    hinlink_opc-h68k \
++    hinlink_opc-h69k
+ endef
+ 
+ define U-Boot/generic-rk3568
+diff --git a/package/lean/default-settings/Makefile b/package/lean/default-settings/Makefile
+index 67b5044b..ddb582fb 100644
+--- a/package/lean/default-settings/Makefile
++++ b/package/lean/default-settings/Makefile
+@@ -35,6 +35,20 @@ define Package/default-settings/install
+ 	$(INSTALL_DIR) $(1)/etc/uci-defaults
+ 	$(INSTALL_BIN) ./files/zzz-default-settings $(1)/etc/uci-defaults/99-default-settings
+ 	$(SED) 's/@BUILD_DATE@/$(DEFAULT_SETTINGS_BUILD_DATE)/g' $(1)/etc/uci-defaults/99-default-settings
++	$(INSTALL_BIN) ./files/98-h69k-wifi-theme $(1)/etc/uci-defaults/98-h69k-wifi-theme
++	$(INSTALL_BIN) ./files/99-h69k-netfix $(1)/etc/uci-defaults/99-h69k-netfix
++	$(INSTALL_BIN) ./files/zz-h69k-user-defaults $(1)/etc/uci-defaults/zz-h69k-user-defaults
++	$(INSTALL_BIN) ./files/zzz-h69k-quickstart-layout $(1)/etc/uci-defaults/zzz-h69k-quickstart-layout
++	$(INSTALL_BIN) ./files/zz-h69k-mt5700-iface $(1)/etc/uci-defaults/zz-h69k-mt5700-iface
++	$(INSTALL_DIR) $(1)/etc/quickstart
++	$(INSTALL_DATA) ./files/h69k-home-layout.json $(1)/etc/quickstart/h69k-home-layout.json
++	$(INSTALL_DIR) $(1)/lib/preinit
++	$(INSTALL_DATA) ./files/79_h69k_resize_f2fs $(1)/lib/preinit/79_h69k_resize_f2fs
++	$(INSTALL_DIR) $(1)/etc/hotplug.d/net
++	$(INSTALL_BIN) ./files/15-h69k-usbnet $(1)/etc/hotplug.d/net/15-h69k-usbnet
++	$(INSTALL_DIR) $(1)/etc/init.d $(1)/etc/rc.d
++	$(INSTALL_BIN) ./files/h69k-usbnet.init $(1)/etc/init.d/h69k-usbnet
++	$(LN) ../init.d/h69k-usbnet $(1)/etc/rc.d/S19h69k-usbnet
+ 	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/i18n
+ 	po2lmo ./po/zh-cn/default.po $(1)/usr/lib/lua/luci/i18n/default.zh-cn.lmo
+ endef
+diff --git a/package/lean/default-settings/files/zzz-default-settings b/package/lean/default-settings/files/zzz-default-settings
+index 07e27149..8145b929 100755
+--- a/package/lean/default-settings/files/zzz-default-settings
++++ b/package/lean/default-settings/files/zzz-default-settings
+@@ -3,6 +3,7 @@
+ uci -q batch <<-EOF
+ 	set system.@system[0].timezone='CST-8'
+ 	set system.@system[0].zonename='Asia/Shanghai'
++	set system.@system[0].hostname='hinlink'
+ 
+ 	delete system.ntp.server
+ 	add_list system.ntp.server='ntp1.aliyun.com'
+@@ -50,9 +51,9 @@ sed -i '/REDIRECT --to-ports 53/d' /etc/firewall.user
+ sed -i '/DISTRIB_REVISION/d' /etc/openwrt_release
+ echo "DISTRIB_REVISION='R@BUILD_DATE@'" >> /etc/openwrt_release
+ sed -i '/DISTRIB_DESCRIPTION/d' /etc/openwrt_release
+-echo "DISTRIB_DESCRIPTION='LEDE '" >> /etc/openwrt_release
++echo "DISTRIB_DESCRIPTION='LEDE R@BUILD_DATE@'" >> /etc/openwrt_release
+ 
+-sed -i -e 's/^BUILD_ID=.*/BUILD_ID=""/' -e '/OPENWRT_RELEASE/d' /usr/lib/os-release
++sed -i -e 's/^BUILD_ID=.*/BUILD_ID="R@BUILD_DATE@"/' -e '/OPENWRT_RELEASE/d' /usr/lib/os-release
+ echo 'OPENWRT_RELEASE="LEDE R@BUILD_DATE@"' >> /usr/lib/os-release
+ 
+ sed -i '/log-facility/d' /etc/dnsmasq.conf
+@@ -61,4 +62,9 @@ echo "log-facility=/dev/null" >> /etc/dnsmasq.conf
+ rm -rf /tmp/luci-modulecache/
+ rm -f /tmp/luci-indexcache
+ 
++# Disable optional services that are unconfigured or unavailable on this image.
++for svc in umdns ddns; do
++	[ -x "/etc/init.d/$svc" ] && "/etc/init.d/$svc" disable
++done
++
+ exit 0
+diff --git a/package/network/services/hostapd/Config.in b/package/network/services/hostapd/Config.in
+index 742cd78a..22e1645b 100644
+--- a/package/network/services/hostapd/Config.in
++++ b/package/network/services/hostapd/Config.in
+@@ -33,11 +33,11 @@ config WPA_WOLFSSL
+ 
+ config DRIVER_11AC_SUPPORT
+ 	bool
+-	default n
++	default y
+ 
+ config DRIVER_11AX_SUPPORT
+ 	bool
+-	default n
++	default y
+ 	select WPA_MBO_SUPPORT
+ 
+ config DRIVER_11BE_SUPPORT
+diff --git a/scripts/gen_image_generic.sh b/scripts/gen_image_generic.sh
+index 0b080010..e71ac48d 100755
+--- a/scripts/gen_image_generic.sh
++++ b/scripts/gen_image_generic.sh
+@@ -13,6 +13,13 @@ ROOTFSSIZE="$4"
+ ROOTFSIMAGE="$5"
+ ALIGN="$6"
+ LOGICAL_SECTOR_SIZE="${7:-512}"
++USERDATA_PARTSIZE="${USERDATA_PARTSIZE:-0}"
++USERDATA_WIPE_MB="${USERDATA_WIPE_MB:-16}"
++
++EXTRA_PART=""
++if [ "$USERDATA_PARTSIZE" -gt 0 ]; then
++    EXTRA_PART="-t 83 -p ${USERDATA_PARTSIZE}m"
++fi
+ 
+ if [ "$LOGICAL_SECTOR_SIZE" -lt 512 ] || [ $((LOGICAL_SECTOR_SIZE % 512)) -ne 0 ]; then
+     echo "Invalid logical sector size: $LOGICAL_SECTOR_SIZE"
+@@ -28,11 +35,11 @@ KERNELPART="${KERNELSIZE}m"
+ 
+ # create partition table
+ if [ -n "$GUID" ] && [ -n "$PURE_GPT" ]; then
+-    set $(ptgen -o "$OUTPUT" -h $head -s $sect -g -D -t "${KERNELPARTTYPE:-83}" -p "$KERNELPART" -t "${ROOTFSPARTTYPE:-83}" -p "${ROOTFSSIZE}m" ${ALIGN:+-l $ALIGN} -G "$GUID")
+-    GPT_DISK_SIZE=$((($3 + $4 + 1023) / 1024 + ${GPT_PADDING_KB:-1024}))
+-    set $(ptgen -o "$OUTPUT" -h $head -s $sect -g -D -d "$GPT_DISK_SIZE" -t "${KERNELPARTTYPE:-83}" -p "$KERNELPART" -t "${ROOTFSPARTTYPE:-83}" -p "${ROOTFSSIZE}m" ${ALIGN:+-l $ALIGN} -G "$GUID")
++    set $(ptgen -o "$OUTPUT" -h $head -s $sect -g -D -t "${KERNELPARTTYPE:-83}" -p "$KERNELPART" -t "${ROOTFSPARTTYPE:-83}" -p "${ROOTFSSIZE}m" $EXTRA_PART ${ALIGN:+-l $ALIGN} -G "$GUID")
++    GPT_DISK_SIZE=$((($3 + $4 + USERDATA_PARTSIZE * 1024 * 1024 + 1023) / 1024 + ${GPT_PADDING_KB:-1024}))
++    set $(ptgen -o "$OUTPUT" -h $head -s $sect -g -D -d "$GPT_DISK_SIZE" -t "${KERNELPARTTYPE:-83}" -p "$KERNELPART" -t "${ROOTFSPARTTYPE:-83}" -p "${ROOTFSSIZE}m" $EXTRA_PART ${ALIGN:+-l $ALIGN} -G "$GUID")
+ else
+-    set $(ptgen -o "$OUTPUT" -h $head -s $sect ${GUID:+-g} -t "${KERNELPARTTYPE:-83}" -p "$KERNELPART" -t "${ROOTFSPARTTYPE:-83}" -p "${ROOTFSSIZE}m" ${ALIGN:+-l $ALIGN} ${SIGNATURE:+-S 0x$SIGNATURE} ${GUID:+-G $GUID})
++    set $(ptgen -o "$OUTPUT" -h $head -s $sect ${GUID:+-g} -t "${KERNELPARTTYPE:-83}" -p "$KERNELPART" -t "${ROOTFSPARTTYPE:-83}" -p "${ROOTFSSIZE}m" $EXTRA_PART ${ALIGN:+-l $ALIGN} ${SIGNATURE:+-S 0x$SIGNATURE} ${GUID:+-G $GUID})
+ fi
+ 
+ KERNELOFFSET="$(($1 / 512))"
+@@ -67,3 +74,17 @@ if [ -z "$KERNEL_IMAGE" ]; then
+     dd if="$OUTPUT.kernel" of="$OUTPUT" bs=512 seek="$KERNELOFFSET" conv=notrunc
+     rm -f "$OUTPUT.kernel"
+ fi
++
++# H69K: extend the raw image through the head of the userdata/rootfs_data
++# partition with zeros. Rufus writes only the image bytes; without this, a
++# previously formatted F2FS overlay on the SD card survives a raw flash.
++if [ "$USERDATA_PARTSIZE" -gt 0 ] && [ "$USERDATA_WIPE_MB" -gt 0 ]; then
++    P3_START_SECTORS="$(od -An -tu4 -j 486 -N 4 "$OUTPUT" | tr -d ' ')"
++    P3_WIPE_SECTORS="$((USERDATA_WIPE_MB * 2048))"
++    TARGET_SECTORS="$((P3_START_SECTORS + P3_WIPE_SECTORS))"
++    CURRENT_BYTES="$(wc -c < "$OUTPUT")"
++    CURRENT_SECTORS="$((CURRENT_BYTES / 512))"
++    if [ "$CURRENT_SECTORS" -lt "$TARGET_SECTORS" ]; then
++        dd if=/dev/zero of="$OUTPUT" bs=512 seek="$CURRENT_SECTORS" count="$((TARGET_SECTORS - CURRENT_SECTORS))" conv=notrunc 2>/dev/null
++    fi
++fi
+diff --git a/target/linux/rockchip/armv8/base-files/lib/upgrade/platform.sh b/target/linux/rockchip/armv8/base-files/lib/upgrade/platform.sh
+index faed0667..9383259a 100644
+--- a/target/linux/rockchip/armv8/base-files/lib/upgrade/platform.sh
++++ b/target/linux/rockchip/armv8/base-files/lib/upgrade/platform.sh
+@@ -72,6 +72,12 @@ platform_do_upgrade() {
+ 
+ 	#iterate over each partition from the image and write it to the boot disk
+ 	while read part start size; do
++		# H69K: partition 3 is the F2FS rootfs_data overlay. Preserve it
++		# during sysupgrade; a raw SD image write handles reset separately.
++		if [ "$part" = "3" ] && grep -q "hinlink,opc-h69k" /proc/device-tree/compatible 2>/dev/null; then
++			echo "Skipping rootfs_data partition $part (H69K overlay preserved)."
++			continue
++		fi
+ 		if export_partdevice partdev $part; then
+ 			echo "Writing image to /dev/$partdev..."
+ 			get_image "$@" | dd of="/dev/$partdev" ibs="512" obs=1M skip="$start" count="$size" conv=fsync
+diff --git a/target/linux/rockchip/image/Makefile b/target/linux/rockchip/image/Makefile
+index 9912f1e5..594ffa0a 100644
+--- a/target/linux/rockchip/image/Makefile
++++ b/target/linux/rockchip/image/Makefile
+@@ -5,6 +5,7 @@ include $(INCLUDE_DIR)/image.mk
+ 
+ DEVICE_VARS += UBOOT_DEVICE_NAME
+ DEVICE_VARS += IMAGE_PART_OFFSET IMAGE_PART_ALIGN IMAGE_GPT IMAGE_BOOTFS
++DEVICE_VARS += USERDATA_PARTSIZE
+ DEVICE_VARS += BOOTLOADER_IMAGE BOOTLOADER_OFFSET ENV_IMAGE ENV_OFFSET
+ 
+ define Build/Compile
+@@ -52,7 +53,7 @@ define Build/pine64-img
+ 	$(if $(IMAGE_GPT),GUID="$(IMG_PART_DISKGUID)" PURE_GPT=1) \
+ 	$(if $(IMAGE_PART_OFFSET),KERNEL_OFFSET="$(IMAGE_PART_OFFSET)") \
+ 	$(if $(IMAGE_BOOTFS),KERNEL_IMAGE="$@.bootimg") \
+-	PADDING=1 $(SCRIPT_DIR)/gen_image_generic.sh \
++	USERDATA_PARTSIZE="$(USERDATA_PARTSIZE)" PADDING=1 $(SCRIPT_DIR)/gen_image_generic.sh \
+ 		$@ \
+ 		$(CONFIG_TARGET_KERNEL_PARTSIZE) $@.boot \
+ 		$(CONFIG_TARGET_ROOTFS_PARTSIZE) $(IMAGE_ROOTFS) \
+diff --git a/target/linux/rockchip/image/armv8.mk b/target/linux/rockchip/image/armv8.mk
+index 10fa757b..8946380e 100644
+--- a/target/linux/rockchip/image/armv8.mk
++++ b/target/linux/rockchip/image/armv8.mk
+@@ -426,7 +426,9 @@ define Device/hinlink_opc-h69k
+ $(call Device/hinlink_common)
+   DEVICE_MODEL := OPC-H69K
+   SOC := rk3568
+-  DEVICE_PACKAGES += kmod-hwmon-pwmfan kmod-mt7916-firmware kmod-usb-serial-option
++  UBOOT_DEVICE_NAME := hinlink-h68k-rk3568
++  USERDATA_PARTSIZE := 4096
++  DEVICE_PACKAGES += kmod-hwmon-pwmfan kmod-mt7916-firmware kmod-usb-serial-option kmod-usb-net-cdc-ncm
+ endef
+ TARGET_DEVICES += hinlink_opc-h69k
+ 
+diff --git a/target/linux/rockchip/image/vop.bootscript b/target/linux/rockchip/image/vop.bootscript
+index 6d2c6283..eeb2926d 100644
+--- a/target/linux/rockchip/image/vop.bootscript
++++ b/target/linux/rockchip/image/vop.bootscript
+@@ -8,7 +8,7 @@ elif test $stdout = 'serial@ff1a0000' ;
+ then serial_addr=',0xff1a0000';
+ fi;
+ 
+-setenv bootargs "console=ttyS2,1500000 console=tty1 earlycon=uart8250,mmio32${serial_addr} root=PARTUUID=${uuid} rw rootwait";
++setenv bootargs "console=ttyS2,1500000 console=tty1 earlycon=uart8250,mmio32${serial_addr} root=/dev/mmcblk${devnum}p2 rw rootwait fstools_partname_fallback_scan=1";
+ 
+ load mmc ${devnum}:1 ${fdt_addr_r} rockchip.dtb
+ load mmc ${devnum}:1 ${kernel_addr_r} kernel.img
