@@ -1,0 +1,512 @@
+diff --git a/Makefile b/Makefile
+index d248d16..20e0200 100644
+--- a/Makefile
++++ b/Makefile
+@@ -20,7 +20,7 @@ LUCI_PKGARCH:=
+ 
+ PKG_NAME:=luci-app-mt5700
+ PKG_VERSION:=2.4.1
+-PKG_RELEASE:=1
++PKG_RELEASE:=2
+ 
+ # Rust 后端版本号单一来源：把 PKG_VERSION 以环境变量导出，子 make
+ # （luci.mk Build/Compile → src/Makefile）会继承它，再由 src/Makefile
+diff --git a/htdocs/luci-static/resources/mt5700d/rpc.js b/htdocs/luci-static/resources/mt5700d/rpc.js
+index 900163a..76ac097 100644
+--- a/htdocs/luci-static/resources/mt5700d/rpc.js
++++ b/htdocs/luci-static/resources/mt5700d/rpc.js
+@@ -50,6 +50,17 @@ var rpcAtBatch = L.rpc.declare({
+ 	expect: {}
+ });
+ 
++/*
++ * 锁频一次性事务：后端按 CFUN=0 → 写锁频 → CFUN=1 连续执行并兜底恢复射频。
++ * 不依赖浏览器页面保持打开，刷新/关闭页面也不会把模组留在飞行模式。
++ */
++var rpcLockApply = L.rpc.declare({
++	object: 'mt5700',
++	method: 'lock_apply',
++	params: ['cmd'],
++	expect: {}
++});
++
+ var rpcEvents = L.rpc.declare({
+ 	object: 'mt5700',
+ 	method: 'events',
+@@ -579,6 +590,66 @@ ATClient.prototype.sendCommand = function (command, timeoutMs, retried) {
+ 	return this.commandQueue;
+ };
+ 
++/*
++ * 应用锁频（LTE/NR）：由 Rust 后端一次性执行 CFUN=0 → 写锁频 → CFUN=1，
++ * 任何失败路径都会尝试恢复射频，页面刷新/关闭不会中断清理。
++ *
++ * 返回 {success, steps?, radio_on?, error?, cause?}。
++ */
++ATClient.prototype.applyLock = function (command) {
++	var self = this;
++	if (self.state === 'degraded' || self.state === 'error' || self.state === 'disconnected') {
++		return Promise.resolve({
++			success: false,
++			error: self.error || '未连接到调制解调器',
++			cause: 'not-connected',
++			radio_on: false
++		});
++	}
++	if (self.circuitOpenUntil > Date.now()) {
++		return Promise.resolve({
++			success: false,
++			error: 'AT 通道连续失败，已暂停请求，请稍后重试',
++			cause: 'circuit-open',
++			radio_on: false
++		});
++	}
++	if (self.backendKnownDown) {
++		return Promise.resolve({
++			success: false,
++			error: self.backendDownError || 'Rust 后端无应答，请稍后重试',
++			cause: 'circuit-open',
++			radio_on: false
++		});
++	}
++	return withTimeout(rpcLockApply(command), 60000, '锁频设置超时，请稍后重试').then(function (resp) {
++		resp = resp || {};
++		if (resp.success === false) {
++			self.noteCommandFailure(resp.cause);
++			return {
++				success: false,
++				error: resp.error || '锁频设置失败',
++				cause: resp.cause,
++				radio_on: resp.radio_on === true
++			};
++		}
++		self.noteCommandSuccess();
++		self.markBackendUp();
++		return {
++			success: true,
++			steps: resp.steps || [],
++			radio_on: resp.radio_on !== false
++		};
++	}).catch(function (err) {
++		self.noteCommandFailure('timeout');
++		return {
++			success: false,
++			error: (err && err.message) || '锁频设置失败',
++			cause: 'timeout'
++		};
++	});
++};
++
+ /*
+  * 批量只读查询（status 页一轮取数用）。
+  *
+diff --git a/htdocs/luci-static/resources/view/mt5700d/network_settings.js b/htdocs/luci-static/resources/view/mt5700d/network_settings.js
+index ee21490..5d33478 100644
+--- a/htdocs/luci-static/resources/view/mt5700d/network_settings.js
++++ b/htdocs/luci-static/resources/view/mt5700d/network_settings.js
+@@ -273,28 +273,16 @@ return L.view.extend({
+ 				busy = false;
+ 				return;
+ 			}
+-			Mt5700.info('正在应用 ' + label + ' 锁频（先切飞行模式）…');
+-			var radioOff = false;
+-			Ui.setFlightMode(true).then(function (ok) {
+-				if (!ok) throw new Error('开启飞行模式失败');
+-				radioOff = true;
+-				return Ui.sleep(1000);
+-			}).then(function () {
+-				return Mt5700d.client.sendCommand(cmd);
+-			}).then(function (res) {
+-				if (!res.success) throw new Error(Ui.atErrorText(res, label + '锁频设置失败'));
++			Mt5700.info('正在应用 ' + label + ' 锁频…');
++			Mt5700d.client.applyLock(cmd).then(function (res) {
++				if (!res || !res.success) throw new Error((res && res.error) || (label + '锁频设置失败'));
+ 				Mt5700.success(label + '锁频设置成功');
+ 				return Ui.sleep(2000);
+-			}).then(function () {
+-				return Ui.setFlightMode(false);
+-			}).then(function (off) {
+-				if (!off) throw new Error('关闭飞行模式失败');
+-				return Ui.sleep(2000);
+ 			}).then(function () {
+ 				return fetchCurrent();
+ 			}).catch(function (err) {
+-				Mt5700.error(err.message || '锁频设置失败');
+-				if (radioOff) Ui.setFlightMode(false).catch(function () {});
++				Mt5700.error((err && err.message) || '锁频设置失败');
++				return fetchCurrent();
+ 			}).then(function () { busy = false; });
+ 		}
+ 
+@@ -509,23 +497,12 @@ return L.view.extend({
+ 				busy = false;
+ 				return;
+ 			}
+-			var radioOff = false;
+-			Ui.setFlightMode(true).then(function (ok) {
+-				if (!ok) throw new Error('开启飞行模式失败');
+-				radioOff = true;
+-				return Ui.sleep(1000);
+-			}).then(function () {
+-				return Mt5700d.client.sendCommand(cmd);
+-			}).then(function (res) {
+-				if (!res.success) throw new Error(Ui.atErrorText(res, '锁定失败'));
+-				return Ui.setFlightMode(false);
+-			}).then(function (off) {
+-				if (!off) throw new Error('关闭飞行模式失败');
++			Mt5700d.client.applyLock(cmd).then(function (res) {
++				if (!res || !res.success) throw new Error((res && res.error) || '锁定失败');
+ 				Mt5700.success('已锁定 ' + cell.type + ' PCI ' + cell.pci);
+ 				return fetchCurrent();
+ 			}).catch(function (err) {
+-				Mt5700.error(err.message || '锁定失败');
+-				if (radioOff) Ui.setFlightMode(false).catch(function () {});
++				Mt5700.error((err && err.message) || '锁定失败');
+ 			}).then(function () { busy = false; });
+ 		}
+ 
+diff --git a/htdocs/luci-static/resources/view/mt5700d/scan.js b/htdocs/luci-static/resources/view/mt5700d/scan.js
+index aecd2c7..b722a5a 100644
+--- a/htdocs/luci-static/resources/view/mt5700d/scan.js
++++ b/htdocs/luci-static/resources/view/mt5700d/scan.js
+@@ -226,22 +226,11 @@ return L.view.extend({
+ 			}]);
+ 			Mt5700.confirm('确定锁定 ' + cell.ratName + ' Band ' + cell.band
+ 				+ '（频点 ' + cell.freq + '，PCI ' + cell.pci + '）？', function () {
+-				var radioOff = false;
+-				Ui.setFlightMode(true).then(function (ok) {
+-					if (!ok) throw new Error('开启飞行模式失败');
+-					radioOff = true;
+-					return Ui.sleep(1000);
+-				}).then(function () {
+-					return Mt5700d.client.sendCommand(cmd);
+-				}).then(function (res) {
+-					if (!res.success) throw new Error(Ui.atErrorText(res, '锁定失败'));
+-					return Ui.setFlightMode(false);
+-				}).then(function (off) {
+-					if (!off) throw new Error('关闭飞行模式失败');
++				Mt5700d.client.applyLock(cmd).then(function (res) {
++					if (!res || !res.success) throw new Error((res && res.error) || '锁定失败');
+ 					Mt5700.success('已锁定 ' + cell.ratName + ' PCI ' + cell.pci);
+ 				}).catch(function (err) {
+ 					Mt5700.error((err && err.message) || '锁定失败');
+-					if (radioOff) Ui.setFlightMode(false).catch(function () {});
+ 				});
+ 			}, '确认锁定');
+ 		}
+diff --git a/root/usr/share/rpcd/acl.d/luci-app-mt5700.json b/root/usr/share/rpcd/acl.d/luci-app-mt5700.json
+index 87e35b9..caa7905 100644
+--- a/root/usr/share/rpcd/acl.d/luci-app-mt5700.json
++++ b/root/usr/share/rpcd/acl.d/luci-app-mt5700.json
+@@ -14,6 +14,7 @@
+ 				],
+ 				"mt5700": [
+ 					"at",
++					"lock_apply",
+ 					"batch",
+ 					"events",
+ 					"netrate",
+@@ -28,6 +29,7 @@
+ 				],
+ 				"mt5700d": [
+ 					"at",
++					"lock_apply",
+ 					"batch",
+ 					"events",
+ 					"netrate",
+@@ -114,6 +116,7 @@
+ 				],
+ 				"mt5700": [
+ 					"at",
++					"lock_apply",
+ 					"events",
+ 					"qq_menu",
+ 					"qq_qr_cancel",
+@@ -124,6 +127,7 @@
+ 				],
+ 				"mt5700d": [
+ 					"at",
++					"lock_apply",
+ 					"batch",
+ 					"events",
+ 					"notify_test",
+diff --git a/root/usr/share/rpcd/ucode/mt5700.uc b/root/usr/share/rpcd/ucode/mt5700.uc
+index e0f3dee..9d7121c 100644
+--- a/root/usr/share/rpcd/ucode/mt5700.uc
++++ b/root/usr/share/rpcd/ucode/mt5700.uc
+@@ -944,6 +944,29 @@ return {
+ 			}
+ 		},
+ 
++		/*
++		 * 后台一次性执行锁频：CFUN=0 → 写锁频 → CFUN=1。
++		 * 前端不再自己切飞行模式，避免页面刷新/关闭把模组留在 CFUN=0。
++		 */
++		lock_apply: {
++			args: { cmd: '', _rid: '' },
++			call: function (req) {
++				let a = req.args;
++				let cmd = getStr(a, 'cmd');
++				if (cmd == null) {
++					return { success: false, error: '缺少参数 cmd', radio_on: false };
++				}
++				cmd = trim(cmd);
++				if (cmd == '' || length(cmd) > 256 ||
++				    index(cmd, '\r') >= 0 || index(cmd, '\n') >= 0 ||
++				    (match(cmd, /^AT\^LTEFREQLOCK=/) == null &&
++				     match(cmd, /^AT\^NRFREQLOCK=/) == null)) {
++					return { success: false, error: '只允许下发 LTE/NR 锁频设置命令', radio_on: false };
++				}
++				return rpcCall('lock_apply', { cmd: cmd, _rid: getStr(a, '_rid') });
++			}
++		},
++
+ 		/*
+ 		 * 批量只读查询：一次 RPC 送达 N 条 AT 命令，按序执行、按序返回。
+ 		 *
+diff --git a/src/rust/src/rpcserver.rs b/src/rust/src/rpcserver.rs
+index 37f3d5c..3af244d 100644
+--- a/src/rust/src/rpcserver.rs
++++ b/src/rust/src/rpcserver.rs
+@@ -722,6 +722,14 @@ impl RpcServer {
+                     .collect();
+                 serde_json::json!({ "id": id, "result": { "tasks": items } })
+             }
++            "lock_apply" => {
++                let cmd = req.params.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
++                if cmd.trim().is_empty() {
++                    return serde_json::json!({ "id": id, "error": { "code": -32602, "message": "缺少参数 cmd" } });
++                }
++                let result = self.apply_lock_transaction(cmd).await;
++                serde_json::json!({ "id": id, "result": result })
++            }
+             // 批量 AT：与 ucode 旧实现的 batch 方法等价，一次调用顺序执行多条命令。
+             // 每条命令仍走同一个 at handler（含 IMEI 校验与 AT 队列），互不影响。
+             "batch" => {
+@@ -810,6 +818,141 @@ impl RpcServer {
+         Ok(result)
+     }
+ 
++    /// 在后台一次性执行锁频事务：`AT+CFUN=0` → 写锁频 → 恢复 `AT+CFUN=1`。
++    ///
++    /// 锁频流程原先散落在浏览器端 Promise 链里，页面刷新/关闭会让最后的
++    /// `AT+CFUN=1` 永远不执行，模组停在飞行模式。这里改为后端持有 AT 通道
++    /// 连续执行，并在任何失败路径都强制尝试恢复射频，不依赖页面是否还在。
++    async fn apply_lock_transaction(&self, raw_cmd: &str) -> serde_json::Value {
++        let cmd = match validate_lock_command(raw_cmd) {
++            Ok(cmd) => cmd,
++            Err(err) => {
++                return serde_json::json!({ "success": false, "error": err, "radio_on": false });
++            }
++        };
++        let tx = match self
++            .client
++            .open_sms_transaction(&self.ctx, "lock.apply", crate::sms::SMS_QUEUE_WAIT)
++            .await
++        {
++            Ok(tx) => tx,
++            Err(err) => {
++                return serde_json::json!({
++                    "success": false,
++                    "error": format!("获取 AT 通道失败：{err}"),
++                    "radio_on": false,
++                });
++            }
++        };
++
++        // 整段锁频事务禁止协作让出：CFUN=0 与锁频命令之间不能被其它 AT 插入。
++        let _atomic = tx.atomic_section();
++        let mut steps: Vec<&str> = Vec::new();
++        let mut failure: Option<String> = None;
++
++        // 1. 关射频；即使应答失败也当作可能已生效，后面统一兜底恢复。
++        match self
++            .client
++            .run_in_transaction(&self.ctx, &tx, "AT+CFUN=0", crate::atclient::COMMAND_TIMEOUT)
++            .await
++        {
++            Ok(resp) if at_response_ok(&resp) => steps.push("关闭射频"),
++            Ok(resp) => failure = Some(format!("关闭射频失败：{}", at_response_detail(&resp))),
++            Err(err) => failure = Some(format!("关闭射频失败：{err}")),
++        }
++
++        // 2. 写锁频；等锁频写入后再留出生效时间。
++        if failure.is_none() {
++            tokio::time::sleep(Duration::from_millis(1000)).await;
++            match self
++                .client
++                .run_in_transaction(&self.ctx, &tx, cmd, Duration::from_secs(3))
++                .await
++            {
++                Ok(resp) if at_response_ok(&resp) => steps.push("写入锁频"),
++                Ok(resp) => failure = Some(format!("锁频设置失败：{}", at_response_detail(&resp))),
++                Err(err) => failure = Some(format!("锁频设置失败：{err}")),
++            }
++        }
++
++        if failure.is_none() {
++            tokio::time::sleep(Duration::from_millis(2000)).await;
++        }
++
++        // 3. 无论前面成功与否都恢复射频，最多重试一次并回读确认。
++        let mut radio_on = false;
++        let mut restore_error: Option<String> = None;
++        for attempt in 0..2u8 {
++            match self
++                .client
++                .run_in_transaction(&self.ctx, &tx, "AT+CFUN=1", crate::sms::CFUN_SET_TIMEOUT)
++                .await
++            {
++                Ok(resp) if at_response_ok(&resp) => {
++                    radio_on = true;
++                    break;
++                }
++                Ok(resp) => restore_error = Some(at_response_detail(&resp)),
++                Err(err) => restore_error = Some(err),
++            }
++            if attempt == 0 {
++                tokio::time::sleep(Duration::from_millis(800)).await;
++            }
++        }
++        if radio_on {
++            tokio::time::sleep(Duration::from_millis(500)).await;
++            match self
++                .client
++                .run_in_transaction(&self.ctx, &tx, "AT+CFUN?", crate::atclient::COMMAND_TIMEOUT)
++                .await
++            {
++                Ok(resp) if resp.text().contains("+CFUN: 1") => steps.push("恢复射频"),
++                Ok(resp) => {
++                    radio_on = false;
++                    restore_error = Some(format!("回读射频状态异常：{}", at_response_detail(&resp)));
++                }
++                Err(err) => {
++                    radio_on = false;
++                    restore_error = Some(format!("回读射频状态失败：{err}"));
++                }
++            }
++        }
++        drop(_atomic);
++        drop(tx);
++
++        if let Some(mut err) = failure {
++            if !radio_on {
++                err = format!(
++                    "{err}；{}",
++                    restore_error.unwrap_or_else(|| "恢复射频失败".to_string())
++                );
++            }
++            log_warn!(Cat::At, "锁频应用失败：{}（radio_on={}）", err, radio_on);
++            return serde_json::json!({
++                "success": false,
++                "error": err,
++                "steps": steps,
++                "radio_on": radio_on,
++            });
++        }
++        if !radio_on {
++            let err = restore_error.unwrap_or_else(|| "恢复射频失败".to_string());
++            log_warn!(Cat::At, "锁频后恢复射频失败：{}", err);
++            return serde_json::json!({
++                "success": false,
++                "error": format!("恢复射频失败：{err}"),
++                "steps": steps,
++                "radio_on": false,
++            });
++        }
++        log_info!(Cat::At, "锁频已应用：{}", cmd);
++        serde_json::json!({
++            "success": true,
++            "steps": steps,
++            "radio_on": true,
++        })
++    }
++
+     /// USB 模组信息（sysfs 只读扫描）。
+     ///
+     /// 与旧 `mt5700.uc::usbCall` 同口径：遍历 USB 设备，跳过根集线器
+@@ -1696,6 +1839,38 @@ fn validate_imei_write(cmd: &str) -> Result<(), String> {
+     Ok(())
+ }
+ 
++/// 校验锁频事务只接受 LTE/NR 锁频设置命令，拒绝查询、换行拼接或其它 AT。
++fn validate_lock_command(raw: &str) -> Result<&str, String> {
++    let cmd = raw.trim();
++    if cmd.is_empty() {
++        return Err("缺少锁频命令".into());
++    }
++    if cmd.len() > 256 {
++        return Err("锁频命令过长".into());
++    }
++    if cmd.contains('\r') || cmd.contains('\n') {
++        return Err("锁频命令不能包含换行".into());
++    }
++    if !cmd.starts_with("AT^LTEFREQLOCK=") && !cmd.starts_with("AT^NRFREQLOCK=") {
++        return Err("只允许下发 LTE/NR 锁频设置命令".into());
++    }
++    Ok(cmd)
++}
++
++fn at_response_ok(resp: &crate::atclient::AtResponse) -> bool {
++    resp.ok() && !resp.has_error()
++}
++
++fn at_response_detail(resp: &crate::atclient::AtResponse) -> String {
++    let text = resp.text();
++    let trimmed = text.trim();
++    if trimmed.is_empty() {
++        "无应答".to_string()
++    } else {
++        trimmed.replace("\r\n", "；")
++    }
++}
++
+ /// 从 AT 应答文本中提取第一个恰好连续 15 位的数字串（即 IMEI）。
+ /// 无匹配（如应答异常或为 16 位 IMEISV）时返回 None，调用方应放行不拦。
+ fn extract_imei15(text: &str) -> Option<String> {
+diff --git a/src/rust/src/system/ubus.rs b/src/rust/src/system/ubus.rs
+index 0ce7800..8a56d54 100644
+--- a/src/rust/src/system/ubus.rs
++++ b/src/rust/src/system/ubus.rs
+@@ -53,6 +53,7 @@ pub const SERVICE_OBJECT: &str = "mt5700d";
+ /// 未声明的字段会被 `ubus call` 的 JSON 编码器跳过，因此新增参数时必须同步本表。
+ pub const RPC_METHODS: &[(&str, &[(&str, ::ubus::BlobMsgType)])] = &[
+     ("at", &[("cmd", ::ubus::BlobMsgType::STRING), ("_rid", ::ubus::BlobMsgType::STRING), ("auth_key", ::ubus::BlobMsgType::STRING)]),
++    ("lock_apply", &[("cmd", ::ubus::BlobMsgType::STRING), ("_rid", ::ubus::BlobMsgType::STRING), ("auth_key", ::ubus::BlobMsgType::STRING)]),
+     ("batch", &[("cmds", ::ubus::BlobMsgType::ARRAY), ("_rid", ::ubus::BlobMsgType::STRING), ("auth_key", ::ubus::BlobMsgType::STRING)]),
+     ("sms", &[
+         ("action", ::ubus::BlobMsgType::STRING),
+@@ -1421,6 +1422,7 @@ mod tests {
+         let names: Vec<&str> = rpc_method_specs().iter().map(|m| m.name).collect();
+         for expected in [
+             "at",
++            "lock_apply",
+             "batch",
+             "sms",
+             "events",
+diff --git a/src/rust/src/ubus_rpc.rs b/src/rust/src/ubus_rpc.rs
+index 5ea5fe3..3c9eb66 100644
+--- a/src/rust/src/ubus_rpc.rs
++++ b/src/rust/src/ubus_rpc.rs
+@@ -46,10 +46,13 @@ const MAX_INFLIGHT: usize = 32;
+ const RPC_TIMEOUT: Duration = Duration::from_secs(15);
+ const BATCH_TIMEOUT: Duration = Duration::from_secs(18);
+ const SMS_TIMEOUT: Duration = Duration::from_secs(72);
++/// 锁频事务包含两次射频切换与等待，最坏情况要覆盖排队 10s + 各步骤超时。
++const LOCK_APPLY_TIMEOUT: Duration = Duration::from_secs(60);
+ 
+ fn call_timeout(method: &str) -> Duration {
+     match method {
+         "sms" => SMS_TIMEOUT,
++        "lock_apply" => LOCK_APPLY_TIMEOUT,
+         "batch" => BATCH_TIMEOUT,
+         _ => RPC_TIMEOUT,
+     }
+@@ -422,6 +425,7 @@ mod tests {
+         // 与 mt5700.uc 的 RPCCALL_TIMEOUT_SEC / BATCH_RPC_TIMEOUT_SEC /
+         // SMS_ACTION_TIMEOUT 最坏档对齐，避免两条通道给出不同的超时体验。
+         assert_eq!(call_timeout("at"), Duration::from_secs(15));
++        assert_eq!(call_timeout("lock_apply"), Duration::from_secs(60));
+         assert_eq!(call_timeout("batch"), Duration::from_secs(18));
+         assert_eq!(call_timeout("sms"), Duration::from_secs(72));
+         assert_eq!(call_timeout("task_status"), Duration::from_secs(15));
