@@ -1,0 +1,33 @@
+# Firmware images and build artifacts
+*.img
+*.img.gz
+*.tar.gz
+*.apk
+*.ipk
+*.bin
+*.log
+
+# Build output / config state
+.config
+.config.old
+.feeds*
+build_dir/
+staging_dir/
+bin/
+dl/
+tmp/
+
+# Keys and local secrets
+*.pem
+private-key.pem
+public-key.pem
+id_rsa
+id_ed25519
+id_ed25519.pub
+*.key
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
