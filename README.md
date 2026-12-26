@@ -170,16 +170,9 @@ bash /path/to/LEDE-H69k-MT5700/build/build-h69k-v9.sh
 
 脚本将日志写入 `/home/builder/build-v9fix.log`、退出码写入 `/home/builder/build-v9fix.exit`。如果编译环境路径不同，请先修改脚本中的 `cd /home/builder/lede` 和日志前缀。
 
-## v9 关键修复
-
-1. **PassWall 与 Xray 版本匹配**：PassWall 的 `util_xray.lua` 要求 Xray ≥ 26.12.22，因此编译 `xray-core 26.12.22-r1`，并关闭 `CONFIG_XRAY_CORE_NAIVE` 避免无源码的 Naive/Cronet 依赖。
-2. **SD 卡 Rufus 写卡旧 overlay 残留**：`scripts/gen_image_generic.sh` 在构建 raw 镜像时把镜像零填充扩展到 p3 起始后 16 MiB（`USERDATA_WIPE_MB=16`），覆盖旧 F2FS 超级块；`target/linux/rockchip/armv8/base-files/lib/upgrade/platform.sh` 在 H69K sysupgrade 时跳过 p3，保留 overlay。
-3. **v6 起的分区策略**：eMMC 启动使用固定 4 GiB 的 p3 作为 rootfs_data；SD 启动自动扩展 p3 到卡末端并调整 F2FS。
-4. **MT5700 锁频修复**：`luci-app-mt5700` 的 v7 补丁处理锁频过程中 `CFUN=0` 遗留问题，补丁内容见 `patches/packages/luci-app-mt5700-v2.4.1-r2.patch`。
-
 ## 校验信息
 
-`releases/v9/` 仅保存文本元数据，不含固件二进制：
+GitHub Releases 提供 v9 固件及关键构建产物；`releases/v9/` 保存文本元数据：
 
 - `sha256sums`：v9 原始产物校验值
 - `openwrt-rockchip-armv8-hinlink_opc-h69k.manifest`：软件包清单
