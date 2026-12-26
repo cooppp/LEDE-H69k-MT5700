@@ -1,0 +1,61 @@
+#!/bin/sh
+# Ensure QuickStart home layout contains the MT5700 card (first boot or upgrade).
+[ -f /etc/quickstart/h69k-home-layout.json ] || exit 0
+mkdir -p /etc/quickstart
+if [ ! -s /etc/quickstart/home-layout.json ]; then
+	cp /etc/quickstart/h69k-home-layout.json /etc/quickstart/home-layout.json
+	chmod 600 /etc/quickstart/home-layout.json
+	exit 0
+fi
+lua - <<'LUAEOF'
+local jsonc = require "luci.jsonc"
+local function load(path)
+	local f = io.open(path, "r")
+	if not f then return nil end
+	local s = f:read("*a")
+	f:close()
+	return jsonc.parse(s or "")
+end
+local cur = load("/etc/quickstart/home-layout.json")
+if type(cur) ~= "table" or type(cur.value) ~= "table" then os.exit(0) end
+local v = cur.value
+local has = false
+for _, row in ipairs(v.rows or {}) do
+	for _, col in ipairs(row.columns or {}) do
+		for _, c in ipairs(col.cards or {}) do
+			if c == "plugin.mt5700" then has = true end
+		end
+	end
+end
+if has then os.exit(0) end
+local inserted = false
+for _, row in ipairs(v.rows or {}) do
+	if row.id == "devices" and type(row.columns) == "table" and #row.columns > 0 then
+		local col = row.columns[1]
+		col.cards = col.cards or {}
+		table.insert(col.cards, 1, "plugin.mt5700")
+		inserted = true
+		break
+	end
+end
+if not inserted then
+	table.insert(v.rows, 1, {
+		id = "devices", template = "triple", height = 340, heightMode = "content",
+		columns = {
+			{ weight = 35, cards = { "plugin.mt5700" }, split = 50 },
+			{ weight = 32, cards = { "devices" }, split = 50 },
+			{ weight = 33, cards = { "networkInterface" }, split = 50 }
+		}
+	})
+end
+v.widgetPreferences = v.widgetPreferences or {}
+v.widgetPreferences["plugin.mt5700"] = { mode = "auto", iconRows = 0, ruleVersion = 2 }
+cur.revision = (tonumber(cur.revision) or 0) + 1
+local f = io.open("/etc/quickstart/home-layout.json", "w")
+if f then
+	f:write(jsonc.stringify(cur))
+	f:close()
+end
+os.execute("chmod 600 /etc/quickstart/home-layout.json")
+LUAEOF
+exit 0

@@ -1,0 +1,30 @@
+#!/bin/sh
+# H69K: ensure MT5700M / MT5700Mv6 interfaces exist in network config
+# before netifd starts (S20network), so usb0 gets DHCP/IPv4/IPv6 at boot.
+uci -q get network.MT5700M >/dev/null 2>&1 || uci set network.MT5700M=interface
+uci -q get network.MT5700M.proto >/dev/null 2>&1 || uci set network.MT5700M.proto='dhcp'
+uci -q get network.MT5700M.device >/dev/null 2>&1 || uci set network.MT5700M.device='usb0'
+uci -q get network.MT5700M.auto >/dev/null 2>&1 || uci set network.MT5700M.auto='1'
+
+uci -q get network.MT5700Mv6 >/dev/null 2>&1 || uci set network.MT5700Mv6=interface
+uci -q get network.MT5700Mv6.proto >/dev/null 2>&1 || uci set network.MT5700Mv6.proto='dhcpv6'
+uci -q get network.MT5700Mv6.device >/dev/null 2>&1 || uci set network.MT5700Mv6.device='@MT5700M'
+uci -q get network.MT5700Mv6.reqaddress >/dev/null 2>&1 || uci set network.MT5700Mv6.reqaddress='try'
+uci -q get network.MT5700Mv6.reqprefix >/dev/null 2>&1 || uci set network.MT5700Mv6.reqprefix='auto'
+uci -q get network.MT5700Mv6.extendprefix >/dev/null 2>&1 || uci set network.MT5700Mv6.extendprefix='1'
+uci -q get network.MT5700Mv6.defaultroute >/dev/null 2>&1 || uci set network.MT5700Mv6.defaultroute='1'
+uci -q get network.MT5700Mv6.auto >/dev/null 2>&1 || uci set network.MT5700Mv6.auto='1'
+uci commit network
+
+# Register both interfaces in the wan firewall zone if missing.
+wan_net="$(uci -q get firewall.@zone[1].network 2>/dev/null)"
+for n in MT5700M MT5700Mv6; do
+	case " $wan_net " in
+		*" $n "*) ;;
+		*)
+			uci -q add_list firewall.@zone[1].network="$n" || true
+			;;
+	esac
+done
+uci commit firewall
+exit 0

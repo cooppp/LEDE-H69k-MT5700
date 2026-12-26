@@ -1,0 +1,46 @@
+#!/bin/sh
+# H69K default wireless settings and Argon default theme.
+# Runs once on first boot / after sysupgrade with preserved config.
+
+[ -x /sbin/wifi ] && [ ! -s /etc/config/wireless ] && /sbin/wifi config >/dev/null 2>&1
+
+for sec in $(uci -q show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-device$/\1/p"); do
+	band="$(uci -q get wireless.${sec}.band)"
+	case "$band" in
+	2g)
+		ssid="H69K_2.4G"
+		uci -q set wireless.${sec}.channel='1'
+		uci -q set wireless.${sec}.htmode='HE20'
+		;;
+	5g)
+		ssid="H69K_5G"
+		uci -q set wireless.${sec}.channel='36'
+		uci -q set wireless.${sec}.htmode='HE160'
+		;;
+	*)
+		continue
+		;;
+	esac
+	uci -q set wireless.${sec}.country='CN'
+	uci -q set wireless.${sec}.disabled='0'
+	for iface in $(uci -q show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-iface$/\1/p"); do
+		dev="$(uci -q get wireless.${iface}.device)"
+		[ "$dev" = "$sec" ] || continue
+		uci -q set wireless.${iface}.mode='ap'
+		uci -q set wireless.${iface}.network='lan'
+		uci -q set wireless.${iface}.ssid="$ssid"
+		uci -q set wireless.${iface}.encryption='psk2'
+		uci -q set wireless.${iface}.key='123456788'
+		uci -q set wireless.${iface}.disabled='0'
+	done
+done
+uci -q commit wireless
+
+if [ -d /www/luci-static/argon ]; then
+	uci -q batch <<EOF
+set luci.themes.Argon='/luci-static/argon'
+set luci.main.mediaurlbase='/luci-static/argon'
+commit luci
+EOF
+fi
+exit 0

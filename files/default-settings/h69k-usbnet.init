@@ -1,0 +1,21 @@
+#!/bin/sh /etc/rc.common
+START=19
+
+rename_usbnet() {
+	local dev name drv
+	for dev in /sys/class/net/*; do
+		name="${dev##*/}"
+		[ "$name" = "usb0" ] && continue
+		drv="$(basename "$(readlink -f "$dev/device/driver" 2>/dev/null)")"
+		case "$drv" in
+		cdc_ncm|cdc_ether) ;;
+		*) continue ;;
+		esac
+		[ -e /sys/class/net/usb0 ] && continue
+		ip link set dev "$name" down 2>/dev/null
+		ip link set dev "$name" name usb0 2>/dev/null
+	done
+}
+
+start() { rename_usbnet; }
+boot() { rename_usbnet; }

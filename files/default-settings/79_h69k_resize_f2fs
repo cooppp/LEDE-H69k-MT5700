@@ -1,0 +1,98 @@
+#!/bin/sh
+# H69K v6:
+# - eMMC boot: keep p3 at fixed 4GiB and use it as rootfs_data (F2FS overlay).
+# - SD boot: grow MBR p3 to the end of the SD card, then reboot once so the
+#   kernel re-reads the partition table and uses the expanded p3 as rootfs_data.
+# fstools partname hook selects mmcblk{0,1}p3 as rootfs_data and formats it
+# with F2FS on first use; this hook only expands SD p3 and resizes F2FS.
+
+h69k_log() {
+	echo "h69k-overlay: $*" > /dev/kmsg 2>/dev/null
+}
+
+h69k_root_part() {
+	local arg
+	for arg in $(cat /proc/cmdline 2>/dev/null); do
+		case "$arg" in
+			root=*) echo "${arg#root=}"; return 0 ;;
+		esac
+	done
+	return 1
+}
+
+h69k_expand_sd_p3() {
+	local disk=/dev/mmcblk1 part=/dev/mmcblk1p3
+	local total start cur new ro b0 b1 b2 b3 o0 o1 o2 o3
+
+	[ -b "$disk" ] || { h69k_log "SD $disk missing"; return 0; }
+	[ -b "$part" ] || { h69k_log "SD $part missing"; return 0; }
+
+	total="$(cat /sys/class/block/mmcblk1/size 2>/dev/null)"
+	start="$(cat /sys/class/block/mmcblk1p3/start 2>/dev/null)"
+	cur="$(cat /sys/class/block/mmcblk1p3/size 2>/dev/null)"
+	case "$total:$start:$cur" in
+		''|*[!0-9:]*) h69k_log "invalid SD geometry total=$total start=$start cur=$cur"; return 0 ;;
+	esac
+	[ "$start" -gt 0 ] || return 0
+	new=$((total - start))
+	[ "$new" -gt "$cur" ] || return 0
+
+	ro="$(cat /sys/class/block/mmcblk1/ro 2>/dev/null)"
+	if [ "$ro" = "1" ]; then
+		h69k_log "SD is read-only, keep p3 size=$cur"
+		return 0
+	fi
+
+	b0=$((new & 255)); b1=$(((new >> 8) & 255)); b2=$(((new >> 16) & 255)); b3=$(((new >> 24) & 255))
+	o0="$(printf '%03o' "$b0")"; o1="$(printf '%03o' "$b1")"; o2="$(printf '%03o' "$b2")"; o3="$(printf '%03o' "$b3")"
+	printf "\\$o0\\$o1\\$o2\\$o3" > /tmp/h69k-p3-size.bin
+
+	# MBR already expanded but kernel still old partition size: reboot to re-read.
+	dd if="$disk" bs=1 skip=490 count=4 of=/tmp/h69k-p3-size.cur 2>/dev/null
+	if cmp -s /tmp/h69k-p3-size.cur /tmp/h69k-p3-size.bin; then
+		h69k_log "p3 MBR already expanded to $new, rebooting to re-read partition table"
+		sync
+		/sbin/reboot -f 2>/dev/null || echo b > /proc/sysrq-trigger
+		return 0
+	fi
+
+	# Update only the 4-byte LBA size field of MBR partition 3 (offset 446+2*16+12=490).
+	dd if=/tmp/h69k-p3-size.bin of="$disk" bs=1 seek=490 count=4 conv=notrunc 2>/dev/null
+	sync
+	dd if="$disk" bs=1 skip=490 count=4 of=/tmp/h69k-p3-size.cur 2>/dev/null
+	if cmp -s /tmp/h69k-p3-size.cur /tmp/h69k-p3-size.bin; then
+		h69k_log "p3 MBR size=$cur -> $new, rebooting to re-read partition table"
+		sync
+		/sbin/reboot -f 2>/dev/null || echo b > /proc/sysrq-trigger
+	else
+		h69k_log "p3 MBR update verify failed (size=$cur new=$new)"
+	fi
+}
+
+h69k_resize_overlay() {
+	local rootpart disk part dev sz sectors out rc msg
+
+	rootpart="$(h69k_root_part)"
+	case "$rootpart" in
+		/dev/mmcblk0p2) disk=/dev/mmcblk0; part=/dev/mmcblk0p3 ;;
+		/dev/mmcblk1p2)
+			disk=/dev/mmcblk1; part=/dev/mmcblk1p3
+			h69k_expand_sd_p3
+			;;
+		*) h69k_log "unsupported root=$rootpart"; return 0 ;;
+	esac
+
+	dev="$part"
+	sz="/sys/class/block/${part##*/}/size"
+	[ -b "$dev" ] || { h69k_log "$dev missing"; return 0; }
+	[ -r "$sz" ] || { h69k_log "$sz missing"; return 0; }
+	[ -x /usr/sbin/resize.f2fs ] || { h69k_log "resize.f2fs missing"; return 0; }
+	sectors="$(cat "$sz" 2>/dev/null)"
+	case "$sectors" in ''|*[!0-9]*) h69k_log "invalid sectors=$sectors"; return 0 ;; esac
+	out="$(/usr/sbin/resize.f2fs -t "$sectors" "$dev" 2>&1)"
+	rc=$?
+	msg="$(echo "$out" | tail -n 3 | tr '\n' ' ')"
+	h69k_log "p3 sectors=$sectors rc=$rc out=$msg"
+	sync
+}
+boot_hook_add preinit_main h69k_resize_overlay

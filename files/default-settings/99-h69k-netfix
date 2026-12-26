@@ -1,0 +1,58 @@
+#!/bin/sh
+# H69K first-boot network migration, fixed MAC setup and netifd reload.
+[ -f /etc/config/network ] || exit 0
+
+set_dev_mac() {
+	local name="$1" mac="$2" sec
+	sec="$(uci -q show network | sed -n "s/^network\.\([^.=]*\)\.name='${name}'$/\1/p" | head -n1)"
+	if [ -z "$sec" ]; then
+		sec="$(uci -q add network device)"
+		uci -q set network.${sec}.name="${name}"
+	fi
+	uci -q set network.${sec}.macaddr="${mac}"
+}
+
+for sec in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)\.name='br-lan'$/\1/p"); do
+	ports="$(uci -q get network.${sec}.ports 2>/dev/null)"
+	for port in eth1 eth2; do
+		case " ${ports} " in
+		*" ${port} "*) ;;
+		*) uci -q add_list network.${sec}.ports="${port}" ;;
+		esac
+	done
+	uci -q del_list network.${sec}.ports='dheth0' 2>/dev/null
+done
+
+# The RTL8125 PCIe NICs report an invalid all-zero MAC; pin build-time random MACs.
+set_dev_mac 'eth1' 'c2:d9:21:e0:f2:95'
+set_dev_mac 'eth2' 'ea:9d:db:37:fe:ec'
+set_dev_mac 'br-lan' 'c2:d9:21:e0:f2:95'
+
+# USB NCM is renamed to usb0 by /etc/hotplug.d/net/15-h69k-usbnet.
+if [ "$(uci -q get network.MT5700M.device)" = "eth1" ] || [ "$(uci -q get network.MT5700M.device)" = "eth2" ]; then
+	uci -q set network.MT5700M.device='usb0'
+fi
+if [ "$(uci -q get network.MT5700Mv6.device)" = "eth1" ] || [ "$(uci -q get network.MT5700Mv6.device)" = "eth2" ]; then
+	uci -q set network.MT5700Mv6.device='@MT5700M'
+fi
+
+# Remove QuickStart dhns/planb leftovers that could grab 10.x leases or add a default route on br-lan.
+if uci -q get network.planb >/dev/null 2>&1; then
+	uci -q delete network.planb
+fi
+uci -q commit network
+ubus call network.interface.planb down >/dev/null 2>&1 || true
+
+# Reload netifd so MT5700M/MT5700Mv6 and the fixed MACs take effect on first boot.
+/etc/init.d/network reload >/dev/null 2>&1 || true
+
+# Disable stock haproxy local_health_check listener (:60000) unless the user enables load balancing later.
+if [ -f /etc/haproxy.cfg ]; then
+	if ! awk '/^listen local_health_check/{f=1;next} f&&/^$/{exit} f&&/^[[:space:]]*disabled([[:space:]]|$)/{found=1} END{exit !found}' /etc/haproxy.cfg; then
+		sed -i '/^listen local_health_check/a\	disabled' /etc/haproxy.cfg
+	fi
+fi
+/etc/init.d/haproxy stop >/dev/null 2>&1 || true
+/etc/init.d/haproxy disable >/dev/null 2>&1 || true
+
+exit 0
