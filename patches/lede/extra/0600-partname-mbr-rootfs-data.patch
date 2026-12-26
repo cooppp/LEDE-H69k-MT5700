@@ -1,0 +1,23 @@
+--- a/libfstools/partname.c
++++ b/libfstools/partname.c
+@@ -124,8 +124,18 @@
+ 
+ 	if (!glob(ueventgstr, GLOB_NOESCAPE, NULL, &gl))
+ 		for (j = 0; j < gl.gl_pathc; j++) {
+-			if (!get_var_from_file(gl.gl_pathv[j], "PARTNAME", namebuf, sizeof(namebuf)))
+-				continue;
++			if (!get_var_from_file(gl.gl_pathv[j], "PARTNAME", namebuf, sizeof(namebuf))) {
++				char devname[BUFLEN];
++
++				if (!strcmp(name, "rootfs_data") &&
++				    get_var_from_file(gl.gl_pathv[j], "DEVNAME", devname, sizeof(devname)) &&
++				    (!strcmp(devname, "mmcblk0p3") || !strcmp(devname, "mmcblk1p3"))) {
++					strncpy(namebuf, name, sizeof(namebuf) - 1);
++					namebuf[sizeof(namebuf) - 1] = '\0';
++				} else {
++					continue;
++				}
++			}
+ 			if (!strncmp(namebuf, name, sizeof(namebuf))) {
+ 				found = 1;
+ 				break;
