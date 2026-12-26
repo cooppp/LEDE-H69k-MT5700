@@ -1,0 +1,28 @@
+--- /home/builder/v9fix-backup/gen_image_generic.sh.orig	2026-12-26 04:59:41.658202268 +0000
++++ scripts/gen_image_generic.sh	2026-12-26 14:16:15.814258239 +0000
+@@ -14,6 +14,7 @@
+ ALIGN="$6"
+ LOGICAL_SECTOR_SIZE="${7:-512}"
+ USERDATA_PARTSIZE="${USERDATA_PARTSIZE:-0}"
++USERDATA_WIPE_MB="${USERDATA_WIPE_MB:-16}"
+ 
+ EXTRA_PART=""
+ if [ "$USERDATA_PARTSIZE" -gt 0 ]; then
+@@ -73,3 +74,17 @@
+     dd if="$OUTPUT.kernel" of="$OUTPUT" bs=512 seek="$KERNELOFFSET" conv=notrunc
+     rm -f "$OUTPUT.kernel"
+ fi
++
++# H69K: extend the raw image through the head of the userdata/rootfs_data
++# partition with zeros. Rufus writes only the image bytes; without this, a
++# previously formatted F2FS overlay on the SD card survives a raw flash.
++if [ "$USERDATA_PARTSIZE" -gt 0 ] && [ "$USERDATA_WIPE_MB" -gt 0 ]; then
++    P3_START_SECTORS="$(od -An -tu4 -j 486 -N 4 "$OUTPUT" | tr -d ' ')"
++    P3_WIPE_SECTORS="$((USERDATA_WIPE_MB * 2048))"
++    TARGET_SECTORS="$((P3_START_SECTORS + P3_WIPE_SECTORS))"
++    CURRENT_BYTES="$(wc -c < "$OUTPUT")"
++    CURRENT_SECTORS="$((CURRENT_BYTES / 512))"
++    if [ "$CURRENT_SECTORS" -lt "$TARGET_SECTORS" ]; then
++        dd if=/dev/zero of="$OUTPUT" bs=512 seek="$CURRENT_SECTORS" count="$((TARGET_SECTORS - CURRENT_SECTORS))" conv=notrunc 2>/dev/null
++    fi
++fi
