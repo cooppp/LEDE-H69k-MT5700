@@ -1,0 +1,5 @@
+luci-app-passwall: 26.12.26-r1 (Openwrt-Passwall/openwrt-passwall tag 26.12.26-1, commit e32f9c4320fb316afb6c32cef9b5882f667a67f1)
+geoview: 0.2.9-r1 (source tarball sha256 b080a141505a3180c3b81468304864e4373c4868680ff39fb82ee6973e3b5e94)
+chinadns-ng: 2025.08.09-r1 (aarch64 rockchip asset sha256 3fe0217615dd7060b7287d2b6b31d2a0b364137398bfb335a03bead322eac716)
+xray-core: 26.12.22-r1
+overlay-reset-fix: gen_image_generic.sh pads raw image through p3 head + 16 MiB zeros (USERDATA_WIPE_MB=16); platform.sh skips p3 on H69K sysupgrade
