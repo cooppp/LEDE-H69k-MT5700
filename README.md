@@ -6,12 +6,12 @@ HINLINK OPC-H69K（RK3568 / ARM64）专用 LEDE 25.12 定制工程，面向板�
 
 ## 当前版本
 
-- 版本：v9（2026-12-26 重新编译，含 SD 写卡旧 overlay 清理修复）
+- 版本：v2026.12.27（2026-12-27 日期版本，固件版本 `R26.12.27`）
 - 目标：`rockchip/armv8`，设备 `hinlink,opc-h69k`
 - 基础源码：coolsnowwolf/lede `bd19c6c57a42e104f1880ef613287c345b688db7`（version.buildinfo: `r0-bd19c6c5`）
 - 内核：Linux 6.18.71
-- 固件：`openwrt-rockchip-armv8-hinlink_opc-h69k-squashfs-sysupgrade.img.gz`（176,584,878 bytes）
-- SHA-256：`536eca01c79bc2a128cde767ffbbe0bb0a4bf02f64279a2666e8eed24cfc3f9d`
+- 固件：`openwrt-rockchip-armv8-hinlink_opc-h69k-squashfs-sysupgrade.img.gz`（176,271,602 bytes）
+- SHA-256：`9a045baf613d68c88f9c4a0ee6665185e471c4d46a86ebe8e222a6e60bed1a25`
 - raw 镜像：721,420,288 bytes（688 MiB；p3 start=1376256 sectors，672 MiB，p3 前 16 MiB 全零）
 
 ### 关键软件包
@@ -30,7 +30,8 @@ HINLINK OPC-H69K（RK3568 / ARM64）专用 LEDE 25.12 定制工程，面向板�
 
 ```text
 build/
-  build-h69k-v9.sh          # v9 实际构建脚本（路径可按自己的编译环境调整）
+  build-h69k.sh             # 日期版本构建脚本（日志前缀 build-R<YY.M.D>）
+  build-h69k-v9.sh          # v9 构建脚本（历史版本）
   feeds.conf.default        # LEDE feeds 配置
 config/
   lede-h69k.config.xz.b64   # 最终 .config（xz 压缩后 base64）
@@ -52,14 +53,16 @@ files/
   default-settings/         # default-settings 包中新增的 H69K 脚本与布局文件
 scripts/
   add_turboacc_6.18.sh      # TurboACC 6.18 适配脚本（来自 mufeng05/turboacc）
-releases/v9/                # v9 的 manifest、sha256sums、profile 和 buildinfo（不含固件）
+releases/
+  v9/                       # v9 文本元数据（不含固件）
+  v2026.12.27/              # v2026.12.27 文本元数据（不含固件）
 docs/
   QUICKSTART_V5.md          # QuickStart v5 布局/卡片说明
 ```
 
 ## 从零复现
 
-以下命令默认在 Linux 编译环境执行，工作目录为 `~/lede`；如果路径不同，请同步调整 `build/build-h69k-v9.sh` 中的 `/home/builder/lede` 和日志路径。本次构建环境为 Ubuntu 22.04.5 LTS，8 vCPU / 16 GiB。
+以下命令默认在 Linux 编译环境执行，工作目录为 `~/lede`；如果路径不同，请同步调整 `build/build-h69k.sh` 中的 `/home/builder/lede` 和日志路径。本次构建环境为 Ubuntu 22.04.5 LTS，8 vCPU / 16 GiB。
 
 ### 1. 拉取基础源码与 feeds
 
@@ -72,7 +75,7 @@ cp /path/to/LEDE-H69k-MT5700/build/feeds.conf.default ./feeds.conf.default
 ./scripts/feeds update -a
 ```
 
-为对齐 v9，建议把 feeds 固定到 `releases/v9/feeds.buildinfo` 中的提交：
+为对齐 v2026.12.27（feeds 提交与 v9 相同），建议把 feeds 固定到 `releases/v2026.12.27/feeds.buildinfo` 中的提交：
 
 ```bash
 git -C feeds/packages checkout 3db398f
@@ -179,16 +182,16 @@ cd ~/lede
 base64 -d /path/to/LEDE-H69k-MT5700/config/lede-h69k.config.xz.b64 | xz -dc > .config
 
 make defconfig
-bash /path/to/LEDE-H69k-MT5700/build/build-h69k-v9.sh
+bash /path/to/LEDE-H69k-MT5700/build/build-h69k.sh
 ```
 
-脚本将日志写入 `/home/builder/build-v9fix.log`、退出码写入 `/home/builder/build-v9fix.exit`。如果编译环境路径不同，请先修改脚本中的 `cd /home/builder/lede` 和日志前缀。
+脚本将日志写入 `/home/builder/build-R26.12.27.log` 和 `-pre.log`，退出码写入 `/home/builder/build-R26.12.27.exit`。每次构建按 `YY.M.D` 自动生成版本前缀；如果编译环境路径不同，请先修改脚本中的 `cd /home/builder/lede` 和日志前缀。
 
 ## 校验信息
 
-GitHub Releases 提供 v9 固件及关键构建产物；`releases/v9/` 保存文本元数据：
+GitHub Releases 提供 v2026.12.27 固件及关键构建产物；`releases/v2026.12.27/` 保存文本元数据：
 
-- `sha256sums`：v9 原始产物校验值
+- `sha256sums`：v2026.12.27 原始产物校验值
 - `openwrt-rockchip-armv8-hinlink_opc-h69k.manifest`：软件包清单
 - `config.buildinfo`、`feeds.buildinfo`、`profiles.json`、`version.buildinfo`：构建配置与版本记录
 

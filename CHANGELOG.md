@@ -1,6 +1,13 @@
 # 变更记录
 
-## v9（2026-12-26，当前版本）
+## v2026.12.27（2026-12-27，当前版本）
+
+- 日期版本构建（固件版本 `R26.12.27`），新增按 `YY.M.D` 自动生成日志前缀的 `build/build-h69k.sh`。
+- 同步 QuickStart 与 iStore feed 补丁：修复无已安装应用时 `/cgi-bin/luci/admin/store/installed` 返回 `[]`，修复 QuickStart 菜单缓存/多余菜单项，并让首页网络流量卡在安装与未安装 FastNet 时均铺满卡片行高。
+- 纳入 H69K 风扇配置与 `hinlinkfan.lua` 删除按钮修复（DTS `cooling-levels = <25 100 150 200 255>`）。
+- 最终固件 `176,271,602` bytes，SHA-256 `9a045baf613d68c88f9c4a0ee6665185e471c4d46a86ebe8e222a6e60bed1a25`；raw 镜像 `721,420,288` bytes（688 MiB）。
+
+## v9（2026-12-26）
 
 - 更新 `luci-app-passwall` 至 `26.12.26-r1`（上游 tag `26.12.26-1`，commit `e32f9c4320fb316afb6c32cef9b5882f667a67f1`）。
 - 更新 `geoview` 至 `0.2.9-r1`。
