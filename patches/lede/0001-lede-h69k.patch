@@ -261,7 +261,7 @@ index 7be5b64a..9f55e703 100644
  	fan: pwm-fan {
  		compatible = "pwm-fan";
 -		cooling-levels = <0 100 150 200 255>;
-+		cooling-levels = <64 100 150 200 255>;
++		cooling-levels = <25 100 150 200 255>;
  		#cooling-cells = <2>;
  		pwms = <&pwm0 0 50000 0>;
  	};
