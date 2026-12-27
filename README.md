@@ -41,6 +41,9 @@ patches/
   packages/
     luci-app-mt5700-v2.4.1-r2.patch
     luci-app-quickstart-mt5700.patch.xz.b64   # 原 patch 的 xz+base64（体积较大故压缩）
+    luci-app-quickstart-h69k.patch             # QuickStart feed 菜单缓存与流量卡铺满补丁
+    apply-quickstart-appjs-h69k.py            # 清理 QuickStart 压缩 app.js 中多余菜单项
+    luci-app-store-h69k.patch                 # iStore installed 空数组与 zh-cn 翻译补丁
     luci-app-fan-h69k-hinlinkfan.patch
   feeds/
     v8/                     # xray-core 26.12.22 Makefile 及 diff
@@ -96,6 +99,17 @@ cp /path/to/LEDE-H69k-MT5700/patches/lede/extra/951-disable-unused-functions.pat
 
 cp /path/to/LEDE-H69k-MT5700/files/default-settings/* package/lean/default-settings/files/
 ```
+
+### 2.1 应用 feed 补丁
+
+```bash
+cd ~/lede
+(cd feeds/nas_luci/luci/luci-app-quickstart && patch -p1 < /path/to/LEDE-H69k-MT5700/patches/packages/luci-app-quickstart-h69k.patch)
+python3 /path/to/LEDE-H69k-MT5700/patches/packages/apply-quickstart-appjs-h69k.py feeds/nas_luci/luci/luci-app-quickstart/htdocs/luci-static/quickstart/app.js
+(cd feeds/istore/luci/luci-app-store && patch -p1 < /path/to/LEDE-H69k-MT5700/patches/packages/luci-app-store-h69k.patch)
+```
+
+QuickStart 补丁修复菜单缓存和多余菜单项、首页网络流量卡在安装/未安装 FastNet 时均铺满卡片行高；iStore 补丁修复无已安装应用时 `/cgi-bin/luci/admin/store/installed` 返回 `[]`，并提供 zh-cn 翻译。
 
 ### 3. 放入自定义软件包
 

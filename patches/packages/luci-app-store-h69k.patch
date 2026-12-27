@@ -1,0 +1,28 @@
+diff --git a/luasrc/controller/store.lua b/luasrc/controller/store.lua
+index 3379a93..1cd5167 100644
+--- a/luasrc/controller/store.lua
++++ b/luasrc/controller/store.lua
+@@ -424,7 +424,11 @@ function store_action(param)
+     end
+ 
+     luci.http.prepare_content("application/json")
+-    luci.http.write_json(ret)
++    if action == "installed" and type(ret) == "table" and next(ret) == nil then
++        luci.http.write("[]")
++    else
++        luci.http.write_json(ret)
++    end
+ end
+ 
+ function store_token()
+diff --git a/src/Makefile b/src/Makefile
+index e48055e..ad31fa6 100644
+--- a/src/Makefile
++++ b/src/Makefile
+@@ -25,3 +25,6 @@ endif
+ 	$(foreach lang,$(LUCI_LANGUAGES),$(foreach po,$(wildcard ${CURDIR}/po/$(lang)/*.po), \
+ 	po2lmo $(po) \
+ 		$(DESTDIR)$(LUCI_LIBRARYDIR)/i18n/$(basename $(notdir $(po))).$(lang).lmo;))
++	$(foreach po,$(wildcard ${CURDIR}/po/zh-cn/*.po), \
++	po2lmo $(po) \
++		$(DESTDIR)$(LUCI_LIBRARYDIR)/i18n/$(basename $(notdir $(po))).zh-cn.lmo;)
