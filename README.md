@@ -55,7 +55,7 @@ scripts/
   add_turboacc_6.18.sh      # TurboACC 6.18 适配脚本（来自 mufeng05/turboacc）
 releases/
   v9/                       # v9 文本元数据（不含固件）
-  v2026.12.27/              # v2026.12.27 文本元数据（不含固件）
+  v2026.12.27/              # v2026.12.27 变更的 sha256sums 与 profiles.json
 docs/
   QUICKSTART_V5.md          # QuickStart v5 布局/卡片说明
 ```
@@ -75,7 +75,7 @@ cp /path/to/LEDE-H69k-MT5700/build/feeds.conf.default ./feeds.conf.default
 ./scripts/feeds update -a
 ```
 
-为对齐 v2026.12.27（feeds 提交与 v9 相同），建议把 feeds 固定到 `releases/v2026.12.27/feeds.buildinfo` 中的提交：
+为对齐 v2026.12.27（feeds 提交与 v9 相同），建议把 feeds 固定到 `releases/v9/feeds.buildinfo` 中的提交：
 
 ```bash
 git -C feeds/packages checkout 3db398f
@@ -189,11 +189,11 @@ bash /path/to/LEDE-H69k-MT5700/build/build-h69k.sh
 
 ## 校验信息
 
-GitHub Releases 提供 v2026.12.27 固件及关键构建产物；`releases/v2026.12.27/` 保存文本元数据：
+GitHub Releases 提供 v2026.12.27 固件及关键构建产物；文本元数据中：
 
-- `sha256sums`：v2026.12.27 原始产物校验值
-- `openwrt-rockchip-armv8-hinlink_opc-h69k.manifest`：软件包清单
-- `config.buildinfo`、`feeds.buildinfo`、`profiles.json`、`version.buildinfo`：构建配置与版本记录
+- `releases/v2026.12.27/sha256sums`：v2026.12.27 原始产物校验值
+- `releases/v2026.12.27/profiles.json`：本版本镜像校验值与 profile
+- `config.buildinfo`、`feeds.buildinfo`、`version.buildinfo`、`openwrt-rockchip-armv8-hinlink_opc-h69k.manifest` 与 `releases/v9/` 相同（分别记录构建配置、feeds 提交、源码版本和软件包清单）
 
 ## 许可证与来源
 
