@@ -1,6 +1,18 @@
 --- a/files/usr/lib/lua/luci/model/cbi/hinlinkfan.lua
 +++ b/files/usr/lib/lua/luci/model/cbi/hinlinkfan.lua
-@@ -527,6 +527,109 @@
+@@ -454,6 +454,11 @@
+ /* 动态曲线输入行统一宽度；暗色主题下新增输入框也使用柔和深灰，不刺眼 */
+ .cbi-value-field .cbi-dynlist{width:100%!important;max-width:100%!important;box-sizing:border-box!important}
+ .cbi-value-field .cbi-dynlist .item,.cbi-value-field .cbi-dynlist>div{max-width:100%;box-sizing:border-box}
++/* 修复 Argon 主题 pointer-events:none 导致温度曲线删除按钮无法点击 */
++.cbi-value-field .cbi-dynlist>.item{pointer-events:auto!important;user-select:none!important;-webkit-user-select:none!important;cursor:default!important}
++.cbi-value-field .cbi-dynlist>.item>span{pointer-events:none!important}
++.cbi-value-field .cbi-dynlist>.item{align-self:flex-start!important;width:auto!important;max-width:100%!important}
++.cbi-value-field .cbi-dynlist>.item::after{cursor:pointer!important}
+ .cbi-value-field .cbi-dynlist input:not([type=radio]):not([type=checkbox]){box-sizing:border-box!important;max-width:calc(100% - 38px)!important;width:calc(100% - 38px)!important}
+ html[data-darkmode="true"] .cbi-value-field input:not([type=radio]):not([type=checkbox]),html.dark .cbi-value-field input:not([type=radio]):not([type=checkbox]),body.dark .cbi-value-field input:not([type=radio]):not([type=checkbox]),html[data-darkmode="true"] .cbi-value-field select,html.dark .cbi-value-field select,body.dark .cbi-value-field select,html[data-darkmode="true"] .cbi-value-field textarea,html.dark .cbi-value-field textarea,body.dark .cbi-value-field textarea{background:#292b30!important;color:#d8dde6!important;border-color:#50545b!important}
+ 
+@@ -527,6 +532,109 @@
  }
  .cbi-section .cbi-value-field { text-align: left !important; }
  .cbi-section .cbi-value-title { text-align: center !important; }
